@@ -1,5 +1,4 @@
 # secrets & personal data - NEVER commit
-.env
 **/credentials.json
 **/token.json
 **/private/
@@ -10,3 +9,5 @@ backend/app/profile.json
 # python
 __pycache__/
 .venv/
+config.bat
+node_modules

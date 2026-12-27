@@ -53,7 +53,11 @@ Return JSON with exactly these keys (use null when not stated; never guess):
 title, company, rank, vessel_type, salary, joining_date, contract_duration,
 location, posted_date, requirements (list of strings), apply_email, apply_url,
 appears_closed (true/false/null), mentions_fee_payment (true/false),
-asks_for_id_documents_upfront (true/false), is_job_vacancy (true/false)."""
+asks_for_id_documents_upfront (true/false), is_job_vacancy (true/false).
+mentions_fee_payment = true ONLY if the candidate is asked to pay money (fee, deposit, charges).
+Statements like "no fees charged" or "we never ask for money" mean false.
+asks_for_id_documents_upfront = true ONLY if copies of passport/ID/bank details are demanded
+before any interview or offer; asking for a CV, sea service or certificates is false."""
 
 
 def extract_job(page_text: str, source_url: str | None) -> dict:
