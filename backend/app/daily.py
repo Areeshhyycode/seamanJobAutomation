@@ -23,6 +23,7 @@ def run(dry_run: bool = False) -> dict:
     new = [c for c in candidates if not db.jobs.find_one({"source_url": c["url"]})][:MAX_NEW_PER_RUN]
     print(f"{len(candidates)} listings found, {len(new)} new")
 
+    dry_ids = []  # dry run: jobs are removed again at the end so the real run still sees them as new
     report = {"sent": [], "companies": [], "drafted": [], "apply_on_site": [], "skipped_risky": [], "low_score": 0, "errors": 0}
     for c in new:
         try:
@@ -33,12 +34,17 @@ def run(dry_run: bool = False) -> dict:
             duplicate, job = pipeline.process_page(page, c["url"], c["source"])
             if duplicate or job is None:
                 continue
+            if dry_run:
+                dry_ids.append(job["_id"])
             title = f"{job.get('title') or c['hint']} ({job.get('vessel_type') or '?'}, {job.get('salary') or 'salary n/a'})"
             if job["risk"]["level"] == "high":
                 report["skipped_risky"].append(f"{title} - {'; '.join(job['risk']['flags'])}")
             elif job["score"] < MIN_SCORE:
                 report["low_score"] += 1
-            elif job.get("apply_email") and not dry_run:
+            elif job.get("apply_email") and dry_run:
+                ok, why = pipeline.auto_send_ok(job, AUTO_SEND_MIN_SCORE)
+                report["sent" if ok else "drafted"].append(f"[{job['score']}] {title} -> {job['apply_email']} ({why})")
+            elif job.get("apply_email"):
                 app_doc = pipeline.make_application(job)
                 ok, why = pipeline.auto_send_ok(job, AUTO_SEND_MIN_SCORE)
                 if AUTO_SEND and ok and len(report["sent"]) < AUTO_SEND_PER_DAY:
@@ -60,6 +66,8 @@ def run(dry_run: bool = False) -> dict:
             report["errors"] += 1
             print(f"company drafts error: {type(e).__name__}: {e}")
 
+    if dry_run:
+        db.jobs.delete_many({"_id": {"$in": dry_ids}})
     print(report)
     if not dry_run and (report["sent"] or report["drafted"] or report["apply_on_site"] or report["companies"]):
         send_summary(report)

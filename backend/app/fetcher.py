@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
@@ -28,8 +29,30 @@ def fetch_html(url: str) -> str:
     return r.text
 
 
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)
+
+
+def page_emails(html: str, url: str) -> list[str]:
+    """Emails written anywhere in the page (some sites keep them in attributes, not visible text).
+    The job site's own addresses are dropped."""
+    site = urlparse(url).netloc.removeprefix("www.")
+    out = []
+    for e in EMAIL_RE.findall(html):
+        e = e.lower()
+        if e.endswith(("." + site, "@" + site)) or e.endswith((".png", ".jpg", ".webp", ".svg")):
+            continue
+        if e not in out:
+            out.append(e)
+    return out
+
+
 def fetch_text(url: str) -> str:
-    soup = BeautifulSoup(fetch_html(url), "html.parser")
+    html = fetch_html(url)
+    emails = page_emails(html, url)
+    soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "nav", "footer", "header"]):
         tag.decompose()
-    return " ".join(soup.get_text(" ").split())
+    text = " ".join(soup.get_text(" ").split())
+    if emails:
+        text += "\n\nApplication / contact emails found on this page: " + ", ".join(emails)
+    return text

@@ -46,7 +46,24 @@ def crewlinker() -> list[dict]:
     return list(found.values())
 
 
-COLLECTORS = [martide, crewlinker]
+def oceancrew() -> list[dict]:
+    """OceanCrew vacancy pages show the crewing agency's email, so these can be applied to by email."""
+    pages = [f"https://www.oceancrew.org/vacancies/merchant/bosun?page={n}" for n in (1, 2, 3)] + \
+            [f"https://www.oceancrew.org/vacancies/merchant/ab?page={n}" for n in (1, 2)]
+    found = {}
+    for page in pages:
+        try:
+            html = fetch_html(page)
+        except Exception:
+            continue
+        for m in re.finditer(r"https://www\.oceancrew\.org/vacancies/merchant/(bosun|ab)/([a-z0-9_-]+)", html):
+            url = m.group(0)
+            found[url] = {"source": "oceancrew", "url": url, "hint": m.group(2).replace("-", " ")}
+    return list(found.values())
+
+
+# Email-first: OceanCrew gives recruiter emails. Martide/Crewlinker are website-apply only.
+COLLECTORS = [oceancrew]  # user wants email applications only; martide/crewlinker kept for later
 
 
 def collect_all() -> list[dict]:

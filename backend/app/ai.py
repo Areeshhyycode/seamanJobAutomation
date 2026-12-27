@@ -67,7 +67,9 @@ that the profile does not list, put it in "unverified_requirements" (do not assu
 the candidate has it or lacks it). If the vacancy states an age limit, compare it with
 private_for_matching.birth_year (today's date is given) and add a reason if it is exceeded.
 Scoring guide: Bosun/Boatswain roles on bulk, container, general cargo or supply vessels
-can reach 100. Able Seaman roles are a step down for him: maximum 75. If the vessel type
+can reach 100. Bosun on oil/chemical tankers up to 90 (he holds Tanker Endorsement and
+Basic Oil & Chemical Tanker training). LNG/LPG gas carriers maximum 60 (no gas training listed).
+Able Seaman roles are a step down for him: maximum 75. If the vessel type
 or requirements are not stated, maximum 70 and say what is missing in "reasons".
 Return JSON:
 {"score": 0-100, "rank_match": bool, "vessel_type_match": bool,
@@ -92,16 +94,25 @@ STRICT RULES:
 Return JSON: {"subject": str, "body": str}"""
 
 
+_PLAIN = str.maketrans({"\u202f": " ", "\u00a0": " ", "\u2011": "-", "\u2010": "-", "\u2013": "-",
+                        "\u2014": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def _plain(email: dict) -> dict:
+    """Plain characters only, so the email looks right in every mail program."""
+    return {k: (v.translate(_PLAIN) if isinstance(v, str) else v) for k, v in email.items()}
+
+
 def draft_open_application(company: dict, profile: dict) -> dict:
     """General application to a company's crewing department (no specific vacancy)."""
     profile = {k: v for k, v in profile.items() if k != "private_for_matching"}
     job = {"company": company.get("name"), "note": "No specific vacancy. Ask to be considered for "
            "Bosun (or AB) positions on bulk carriers, container or general cargo ships, now or in future."}
     user = f"PROFILE:\n{json.dumps(profile, ensure_ascii=False)}\n\nCOMPANY:\n{json.dumps(job, ensure_ascii=False)}"
-    return _chat_json(EMAIL_SYSTEM, user)
+    return _plain(_chat_json(EMAIL_SYSTEM, user))
 
 
 def draft_email(job: dict, profile: dict) -> dict:
     profile = {k: v for k, v in profile.items() if k != "private_for_matching"}
     user = f"PROFILE:\n{json.dumps(profile, ensure_ascii=False)}\n\nVACANCY:\n{json.dumps(job, ensure_ascii=False, default=str)}"
-    return _chat_json(EMAIL_SYSTEM, user)
+    return _plain(_chat_json(EMAIL_SYSTEM, user))
