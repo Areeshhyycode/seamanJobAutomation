@@ -5,17 +5,47 @@ from openai import OpenAI
 
 from . import config
 
-_client = OpenAI(api_key=config.LLM_API_KEY or "missing", base_url=config.LLM_BASE_URL)
+import os
+
+from openai import APIStatusError, RateLimitError
+
+
+def _routes() -> list[tuple[OpenAI, str]]:
+    """Ordered (client, model) list. When one hits its free limit, the next is tried.
+    1. main provider + main model
+    2. same provider, other models (LLM_FALLBACK_MODELS) - on Groq each model has its own limit
+    3. optional second provider (LLM2_BASE_URL / LLM2_API_KEY / LLM2_MODEL), e.g. another free API"""
+    main = OpenAI(api_key=config.LLM_API_KEY or "missing", base_url=config.LLM_BASE_URL)
+    routes = [(main, config.LLM_MODEL)]
+    for m in filter(None, (x.strip() for x in os.getenv("LLM_FALLBACK_MODELS", "").split(","))):
+        routes.append((main, m))
+    if os.getenv("LLM2_API_KEY"):
+        routes.append((OpenAI(api_key=os.environ["LLM2_API_KEY"], base_url=os.environ["LLM2_BASE_URL"]),
+                       os.environ["LLM2_MODEL"]))
+    return routes
+
+
+_ROUTES = _routes()
 
 
 def _chat_json(system: str, user: str) -> dict:
-    resp = _client.chat.completions.create(
-        model=config.LLM_MODEL,
-        temperature=0.2,
-        response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-    )
-    return json.loads(resp.choices[0].message.content)
+    last_err = None
+    for client, model in _ROUTES:
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                temperature=0.2,
+                response_format={"type": "json_object"},
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            )
+            return json.loads(resp.choices[0].message.content)
+        except RateLimitError as e:
+            last_err = e
+            print(f"[ai] {model}: free limit reached, trying next")
+        except (APIStatusError, json.JSONDecodeError) as e:
+            last_err = e
+            print(f"[ai] {model}: {type(e).__name__}, trying next")
+    raise RuntimeError(f"All AI routes failed: {last_err}")
 
 
 EXTRACT_SYSTEM = """You extract maritime job vacancy details from web page text.

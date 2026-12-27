@@ -15,6 +15,10 @@ jobs:
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       LLM_MODEL: openai/gpt-oss-120b
+      LLM_FALLBACK_MODELS: openai/gpt-oss-20b
+      LLM2_BASE_URL: ${{ secrets.LLM2_BASE_URL }}
+      LLM2_API_KEY: ${{ secrets.LLM2_API_KEY }}
+      LLM2_MODEL: ${{ secrets.LLM2_MODEL }}
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
