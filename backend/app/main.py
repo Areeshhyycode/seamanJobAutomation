@@ -1,9 +1,14 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import config, db, fetcher, pipeline
 
 app = FastAPI(title="Maritime Job Hunter (prototype)")
+# Only the browser extension (chrome-extension://...) may call this local API from a browser.
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"chrome-extension://.*",
+                   allow_methods=["*"], allow_headers=["*"])
 
 STATUSES = {"draft_ready", "gmail_draft_created", "sent", "reply_received",
             "interview", "offer", "rejected", "no_reply", "withdrawn"}
@@ -105,3 +110,24 @@ def set_status(app_id: str, req: StatusReq):
 @app.get("/applications")
 def list_applications():
     return [db.clean(a) for a in db.applications.find().sort("created_at", -1)]
+
+
+# ---- used by the browser extension (local only: the server runs on 127.0.0.1) ----
+@app.get("/profile")
+def get_profile():
+    return {k: v for k, v in config.load_profile().items() if k != "private_for_matching"}
+
+
+@app.get("/cv")
+def get_cv():
+    if not config.CV_FILE.exists():
+        raise HTTPException(404, "CV file not found")
+    return FileResponse(config.CV_FILE, media_type="application/pdf", filename="Muhammad_Rafiq_CV.pdf")
+
+
+@app.post("/jobs/{job_id}/applied-on-site")
+def mark_applied_on_site(job_id: str):
+    db.applications.update_one({"job_id": job_id}, {
+        "$set": {"job_id": job_id, "status": "sent", "kind": "website", "sent_at": db.now()},
+        "$push": {"history": {"at": db.now(), "status": "sent", "note": "applied on website"}}}, upsert=True)
+    return {"ok": True}
