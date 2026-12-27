@@ -1,0 +1,12 @@
+# secrets & personal data - NEVER commit
+.env
+**/credentials.json
+**/token.json
+**/private/
+backend/app/profile.json
+*.pdf
+*.docx
+
+# python
+__pycache__/
+.venv/

@@ -1,0 +1,20 @@
+{
+  "_note": "Copy to profile.json and fill ONLY with facts from the real CV. profile.json is never committed.",
+  "name": "",
+  "nationality": "",
+  "current_rank": "Bosun",
+  "previous_ranks": ["Able Seaman (AB)"],
+  "contact_email": "",
+  "contact_phone": "",
+  "summary": "",
+  "sea_time_years": {"bosun_total": 0},
+  "vessel_types": [],
+  "sea_service": [
+    {"vessel": "", "type": "", "rank": "", "grt": "", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}
+  ],
+  "certificates": [],
+  "documents_held": [],
+  "target_ranks": ["Bosun", "Boatswain", "Able Seaman (AB)"],
+  "target_vessel_types": ["Bulk Carrier", "Container Ship", "General Cargo"],
+  "private_for_matching": {"birth_year": 0}
+}
