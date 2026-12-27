@@ -10,7 +10,7 @@ from email.message import EmailMessage
 from . import config, db, fetcher, pipeline, sources
 
 MIN_SCORE = int(os.getenv("MIN_SCORE", "70"))
-MAX_NEW_PER_RUN = int(os.getenv("MAX_NEW_PER_RUN", "25"))  # keeps the free AI quota safe
+MAX_NEW_PER_RUN = int(os.getenv("MAX_NEW_PER_RUN", "30"))  # keeps the free AI quota safe
 NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL") or config.GMAIL_ADDRESS
 
 
