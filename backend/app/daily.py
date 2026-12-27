@@ -7,10 +7,11 @@ import smtplib
 import sys
 from email.message import EmailMessage
 
-from . import config, db, fetcher, pipeline, sources
+from . import companies, config, db, fetcher, pipeline, sources
 
 MIN_SCORE = int(os.getenv("MIN_SCORE", "70"))
 MAX_NEW_PER_RUN = int(os.getenv("MAX_NEW_PER_RUN", "30"))  # keeps the free AI quota safe
+COMPANY_DRAFTS_PER_DAY = int(os.getenv("COMPANY_DRAFTS_PER_DAY", "5"))
 NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL") or config.GMAIL_ADDRESS
 
 
@@ -19,7 +20,7 @@ def run(dry_run: bool = False) -> dict:
     new = [c for c in candidates if not db.jobs.find_one({"source_url": c["url"]})][:MAX_NEW_PER_RUN]
     print(f"{len(candidates)} listings found, {len(new)} new")
 
-    report = {"drafted": [], "apply_on_site": [], "skipped_risky": [], "low_score": 0, "errors": 0}
+    report = {"companies": [], "drafted": [], "apply_on_site": [], "skipped_risky": [], "low_score": 0, "errors": 0}
     for c in new:
         try:
             try:
@@ -44,8 +45,15 @@ def run(dry_run: bool = False) -> dict:
             report["errors"] += 1
             print(f"error on {c['url']}: {type(e).__name__}: {e}")
 
+    if not dry_run:
+        try:
+            report["companies"] = companies.make_drafts(COMPANY_DRAFTS_PER_DAY)
+        except Exception as e:
+            report["errors"] += 1
+            print(f"company drafts error: {type(e).__name__}: {e}")
+
     print(report)
-    if not dry_run and (report["drafted"] or report["apply_on_site"]):
+    if not dry_run and (report["drafted"] or report["apply_on_site"] or report["companies"]):
         send_summary(report)
     return report
 
@@ -55,6 +63,9 @@ def send_summary(r: dict) -> None:
     if r["drafted"]:
         lines += [f"READY IN GMAIL DRAFTS ({len(r['drafted'])}) - open Drafts, check, press Send:"] + \
                  [f"  - {x}" for x in r["drafted"]] + [""]
+    if r.get("companies"):
+        lines += [f"GENERAL APPLICATIONS TO COMPANIES ({len(r['companies'])}) - in Gmail Drafts, check and press Send:"] + \
+                 [f"  - {x}" for x in r["companies"]] + [""]
     if r["apply_on_site"]:
         lines += [f"APPLY ON WEBSITE ({len(r['apply_on_site'])}):"] + [f"  - {x}" for x in r["apply_on_site"]] + [""]
     if r["skipped_risky"]:
@@ -63,7 +74,7 @@ def send_summary(r: dict) -> None:
     msg = EmailMessage()
     msg["From"] = config.GMAIL_ADDRESS
     msg["To"] = NOTIFY_EMAIL
-    msg["Subject"] = f"Job Hunter: {len(r['drafted'])} drafts ready, {len(r['apply_on_site'])} to apply on website"
+    msg["Subject"] = f"Job Hunter: {len(r['drafted']) + len(r.get('companies', []))} drafts ready, {len(r['apply_on_site'])} to apply on website"
     msg.set_content("\n".join(lines))
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as s:
         s.login(config.GMAIL_ADDRESS, config.GMAIL_APP_PASSWORD)

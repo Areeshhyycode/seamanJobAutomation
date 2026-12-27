@@ -92,6 +92,15 @@ STRICT RULES:
 Return JSON: {"subject": str, "body": str}"""
 
 
+def draft_open_application(company: dict, profile: dict) -> dict:
+    """General application to a company's crewing department (no specific vacancy)."""
+    profile = {k: v for k, v in profile.items() if k != "private_for_matching"}
+    job = {"company": company.get("name"), "note": "No specific vacancy. Ask to be considered for "
+           "Bosun (or AB) positions on bulk carriers, container or general cargo ships, now or in future."}
+    user = f"PROFILE:\n{json.dumps(profile, ensure_ascii=False)}\n\nCOMPANY:\n{json.dumps(job, ensure_ascii=False)}"
+    return _chat_json(EMAIL_SYSTEM, user)
+
+
 def draft_email(job: dict, profile: dict) -> dict:
     profile = {k: v for k, v in profile.items() if k != "private_for_matching"}
     user = f"PROFILE:\n{json.dumps(profile, ensure_ascii=False)}\n\nVACANCY:\n{json.dumps(job, ensure_ascii=False, default=str)}"
