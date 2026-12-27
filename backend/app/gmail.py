@@ -91,3 +91,15 @@ def create_draft(to: str, subject: str, body: str) -> str:
     if config.GMAIL_CREDENTIALS_FILE.exists() or config.GMAIL_TOKEN_FILE.exists():
         return _draft_via_api(msg)
     raise FileNotFoundError("Gmail not connected: set GMAIL_ADDRESS + GMAIL_APP_PASSWORD in .env")
+
+
+def send_email(to: str, subject: str, body: str) -> None:
+    """Sends the application (CV attached) via Gmail SMTP. Gmail keeps a copy in 'Sent'.
+    Only called by the daily run for vacancies that passed every safety gate."""
+    import smtplib
+    if not (config.GMAIL_ADDRESS and config.GMAIL_APP_PASSWORD):
+        raise FileNotFoundError("Gmail not connected: set GMAIL_ADDRESS + GMAIL_APP_PASSWORD")
+    msg = _build_message(to, subject, body)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as s:
+        s.login(config.GMAIL_ADDRESS, config.GMAIL_APP_PASSWORD)
+        s.send_message(msg)

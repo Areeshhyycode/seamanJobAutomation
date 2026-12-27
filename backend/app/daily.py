@@ -1,7 +1,7 @@
 """Daily run: find new vacancies -> score -> Gmail drafts for good matches -> summary email.
 Run:  python -m app.daily            (normal)
       python -m app.daily --dry-run  (search + score only, no drafts, no email)
-Nothing is ever sent to a recruiter: drafts wait in Gmail for a human to press Send."""
+Safe vacancies (company email, no risk flags, good score) are applied to automatically; the rest become Gmail drafts."""
 import os
 import smtplib
 import sys
@@ -11,6 +11,9 @@ from . import companies, config, db, fetcher, pipeline, sources
 
 MIN_SCORE = int(os.getenv("MIN_SCORE", "70"))
 MAX_NEW_PER_RUN = int(os.getenv("MAX_NEW_PER_RUN", "30"))  # keeps the free AI quota safe
+AUTO_SEND = os.getenv("AUTO_SEND", "true").lower() == "true"
+AUTO_SEND_MIN_SCORE = int(os.getenv("AUTO_SEND_MIN_SCORE", "75"))
+AUTO_SEND_PER_DAY = int(os.getenv("AUTO_SEND_PER_DAY", "10"))
 COMPANY_DRAFTS_PER_DAY = int(os.getenv("COMPANY_DRAFTS_PER_DAY", "5"))
 NOTIFY_EMAIL = os.getenv("NOTIFY_EMAIL") or config.GMAIL_ADDRESS
 
@@ -20,7 +23,7 @@ def run(dry_run: bool = False) -> dict:
     new = [c for c in candidates if not db.jobs.find_one({"source_url": c["url"]})][:MAX_NEW_PER_RUN]
     print(f"{len(candidates)} listings found, {len(new)} new")
 
-    report = {"companies": [], "drafted": [], "apply_on_site": [], "skipped_risky": [], "low_score": 0, "errors": 0}
+    report = {"sent": [], "companies": [], "drafted": [], "apply_on_site": [], "skipped_risky": [], "low_score": 0, "errors": 0}
     for c in new:
         try:
             try:
@@ -37,8 +40,13 @@ def run(dry_run: bool = False) -> dict:
                 report["low_score"] += 1
             elif job.get("apply_email") and not dry_run:
                 app_doc = pipeline.make_application(job)
-                pipeline.to_gmail_draft(app_doc)
-                report["drafted"].append(f"[{job['score']}] {title} -> {job['apply_email']}")
+                ok, why = pipeline.auto_send_ok(job, AUTO_SEND_MIN_SCORE)
+                if AUTO_SEND and ok and len(report["sent"]) < AUTO_SEND_PER_DAY:
+                    pipeline.send_now(app_doc)
+                    report["sent"].append(f"[{job['score']}] {title} -> {job['apply_email']}")
+                else:
+                    pipeline.to_gmail_draft(app_doc)
+                    report["drafted"].append(f"[{job['score']}] {title} -> {job['apply_email']} (draft: {why})")
             else:
                 report["apply_on_site"].append(f"[{job['score']}] {title}\n    {c['url']}")
         except Exception as e:
@@ -53,13 +61,16 @@ def run(dry_run: bool = False) -> dict:
             print(f"company drafts error: {type(e).__name__}: {e}")
 
     print(report)
-    if not dry_run and (report["drafted"] or report["apply_on_site"] or report["companies"]):
+    if not dry_run and (report["sent"] or report["drafted"] or report["apply_on_site"] or report["companies"]):
         send_summary(report)
     return report
 
 
 def send_summary(r: dict) -> None:
     lines = ["Assalam o Alaikum,", "", "Today's Bosun / deck job search results:", ""]
+    if r.get("sent"):
+        lines += [f"APPLIED AUTOMATICALLY ({len(r['sent'])}) - copy in Gmail 'Sent':"] + \
+                 [f"  - {x}" for x in r["sent"]] + [""]
     if r["drafted"]:
         lines += [f"READY IN GMAIL DRAFTS ({len(r['drafted'])}) - open Drafts, check, press Send:"] + \
                  [f"  - {x}" for x in r["drafted"]] + [""]
@@ -74,7 +85,7 @@ def send_summary(r: dict) -> None:
     msg = EmailMessage()
     msg["From"] = config.GMAIL_ADDRESS
     msg["To"] = NOTIFY_EMAIL
-    msg["Subject"] = f"Job Hunter: {len(r['drafted']) + len(r.get('companies', []))} drafts ready, {len(r['apply_on_site'])} to apply on website"
+    msg["Subject"] = f"Job Hunter: {len(r.get('sent', []))} applied, {len(r['drafted']) + len(r.get('companies', []))} drafts ready, {len(r['apply_on_site'])} to apply on website"
     msg.set_content("\n".join(lines))
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as s:
         s.login(config.GMAIL_ADDRESS, config.GMAIL_APP_PASSWORD)

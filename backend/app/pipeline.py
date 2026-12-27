@@ -53,3 +53,26 @@ def to_gmail_draft(app_doc: dict, override_risk: bool = False) -> str:
         "$set": {"status": "gmail_draft_created", "gmail_draft_id": draft_id},
         "$push": {"history": {"at": db.now(), "status": "gmail_draft_created"}}})
     return draft_id
+
+
+def auto_send_ok(job: dict, min_score: int) -> tuple[bool, str]:
+    """Every gate must pass before an application is sent without a human."""
+    email = (job.get("apply_email") or "").lower()
+    if not email:
+        return False, "no email"
+    if job["risk"]["level"] != "low" or job["risk"]["flags"]:
+        return False, "risk flags"
+    if email.endswith(safety.FREE_MAIL):
+        return False, "free email domain"
+    if job["score"] < min_score or not job["match"].get("rank_match"):
+        return False, f"score {job['score']} / rank mismatch"
+    if db.applications.find_one({"to": email, "status": "sent"}):
+        return False, "already applied to this email"
+    return True, "ok"
+
+
+def send_now(app_doc: dict) -> None:
+    gmail.send_email(app_doc["to"], app_doc["subject"], app_doc["body"])
+    db.applications.update_one({"_id": app_doc["_id"]}, {
+        "$set": {"status": "sent", "sent_at": db.now(), "sent_by": "auto"},
+        "$push": {"history": {"at": db.now(), "status": "sent", "note": "auto-sent by daily run"}}})
