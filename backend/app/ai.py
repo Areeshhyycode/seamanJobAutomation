@@ -36,6 +36,9 @@ Use ONLY facts in the profile. If the vacancy requires a certificate or experien
 that the profile does not list, put it in "unverified_requirements" (do not assume
 the candidate has it or lacks it). If the vacancy states an age limit, compare it with
 private_for_matching.birth_year (today's date is given) and add a reason if it is exceeded.
+Scoring guide: Bosun/Boatswain roles on bulk, container, general cargo or supply vessels
+can reach 100. Able Seaman roles are a step down for him: maximum 75. If the vessel type
+or requirements are not stated, maximum 70 and say what is missing in "reasons".
 Return JSON:
 {"score": 0-100, "rank_match": bool, "vessel_type_match": bool,
  "reasons": [strings], "unverified_requirements": [strings]}"""

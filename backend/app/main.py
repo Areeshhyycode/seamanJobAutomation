@@ -1,8 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from pymongo.errors import DuplicateKeyError
 
-from . import ai, config, db, fetcher, gmail, safety
+from . import config, db, fetcher, pipeline
 
 app = FastAPI(title="Maritime Job Hunter (prototype)")
 
@@ -44,21 +43,10 @@ def import_job(req: ImportReq):
         page = req.text or fetcher.fetch_text(req.url)
     except PermissionError as e:
         raise HTTPException(403, str(e))
-    job = ai.extract_job(page, req.url)
-    if not job.get("is_job_vacancy", True):
+    duplicate, job = pipeline.process_page(page, req.url)
+    if job is None:
         raise HTTPException(422, "This does not look like a job vacancy")
-    risk = safety.risk_check(page, job)
-    match = ai.match_job(job, config.load_profile())
-    doc = {**job, "source_url": req.url, "risk": risk, "match": match,
-           "score": match.get("score", 0), "dedupe_key": safety.dedupe_key(job, req.url),
-           "created_at": db.now()}
-    try:
-        res = db.jobs.insert_one(doc)
-    except DuplicateKeyError:
-        existing = db.jobs.find_one({"dedupe_key": doc["dedupe_key"]})
-        return {"duplicate": True, "job": db.clean(existing)}
-    doc["_id"] = res.inserted_id
-    return {"duplicate": False, "job": db.clean(doc)}
+    return {"duplicate": duplicate, "job": db.clean(job)}
 
 
 @app.get("/jobs")
@@ -74,18 +62,10 @@ def draft_application(job_id: str):
     job = db.jobs.find_one({"_id": db.oid(job_id)})
     if not job:
         raise HTTPException(404, "Job not found")
-    if db.applications.find_one({"job_id": job_id}):
-        raise HTTPException(409, "An application for this job already exists")
-    if job.get("apply_email") and db.applications.find_one({"to": job["apply_email"], "status": {"$ne": "draft_ready"}}):
-        raise HTTPException(409, f"Already applied to {job['apply_email']} before - check before re-applying")
-    public_job = {k: v for k, v in job.items()
-                  if k not in ("_id", "dedupe_key", "risk", "match", "score", "created_at")}
-    email = ai.draft_email(public_job, config.load_profile())
-    app_doc = {"job_id": job_id, "to": job.get("apply_email"), "subject": email["subject"],
-               "body": email["body"], "status": "draft_ready", "history": [], "created_at": db.now()}
-    res = db.applications.insert_one(app_doc)
-    app_doc["_id"] = res.inserted_id
-    return db.clean(app_doc)
+    try:
+        return db.clean(pipeline.make_application(job))
+    except pipeline.Conflict as e:
+        raise HTTPException(409, str(e))
 
 
 @app.patch("/applications/{app_id}")
@@ -101,18 +81,14 @@ def approve(app_id: str, req: ApproveReq):
     a = db.applications.find_one({"_id": db.oid(app_id)})
     if not a:
         raise HTTPException(404, "Application not found")
-    if not a.get("to"):
-        raise HTTPException(400, "No recipient email - set 'to' first (or apply on the website)")
-    job = db.jobs.find_one({"_id": db.oid(a["job_id"])})
-    if job and job["risk"]["level"] == "high" and not req.override_risk:
-        raise HTTPException(403, f"High-risk vacancy: {job['risk']['flags']}")
     try:
-        draft_id = gmail.create_draft(a["to"], a["subject"], a["body"])
+        draft_id = pipeline.to_gmail_draft(a, req.override_risk)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
     except FileNotFoundError as e:
         raise HTTPException(400, f"Setup missing: {e}")
-    db.applications.update_one({"_id": a["_id"]}, {
-        "$set": {"status": "gmail_draft_created", "gmail_draft_id": draft_id},
-        "$push": {"history": {"at": db.now(), "status": "gmail_draft_created"}}})
     return {"gmail_draft_id": draft_id, "next": "Open Gmail > Drafts, review, then press Send. Then set status to 'sent'."}
 
 
